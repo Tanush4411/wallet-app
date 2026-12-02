@@ -10,7 +10,9 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -117,6 +119,27 @@ class WalletServiceTest {
                 () -> walletService.transfer(account, account, 100, null)).getStatusCode().value());
         assertEquals(404, assertThrows(ResponseStatusException.class,
                 () -> walletService.transfer(account, 999_999L, 100, null)).getStatusCode().value());
+    }
+
+    @Test
+    void simultaneousRequestsWithSameKeyApplyOnce() throws Exception {
+        Long from = fundedAccount(10_000);
+        Long to = fundedAccount(0);
+
+        ExecutorService pool = Executors.newFixedThreadPool(8);
+        List<Future<Transaction>> futures = new ArrayList<>();
+        for (int i = 0; i < 8; i++) {
+            futures.add(pool.submit(() -> walletService.transfer(from, to, 4_000, "key-simultaneous-1")));
+        }
+        Set<Long> txnIds = new HashSet<>();
+        for (Future<Transaction> future : futures) {
+            txnIds.add(future.get().getId());
+        }
+        pool.shutdown();
+
+        assertEquals(1, txnIds.size());
+        assertEquals(6_000, balance(from));
+        assertEquals(4_000, balance(to));
     }
 
     @Test
